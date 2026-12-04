@@ -1,13 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import styled from 'styled-components';
 import uuidv1 from 'uuid/v1';
 import { useStore } from '../store/store';
 import cloud from './../assets/images/ic_cloud_1.png';
 import { IFloor, getBuildingHeight } from './Bamboo';
 import { IExplosion } from './Explosion';
+import { DROP_WIDTH } from './WaterDrop';
 
-// Cloud configuration
-const SPEED = 100;
+// Cloud configuration (speed comes from the level settings)
 const CLOUD_WIDTH = 80;
 const CLOUD_HEIGHT = 50;
 const DOWN_SPEED = 40;
@@ -35,34 +35,47 @@ const CloudStyleAttr = styled(CloudStyle).attrs(
 )``;
 
 type CloudProps = {
+  tick: number;
   timeDiff: number;
+  paused: boolean;
 };
 
 export function Cloud(props: CloudProps) {
-  const store = useStore();
+  const buildings = useStore((s) => s.buildings);
+  const forestWidth = useStore((s) => s.forestWidth);
+  const forestHeight = useStore((s) => s.forestHeight);
+  const buildingWidth = useStore((s) => s.buildingWidth);
+  const gamePaused = useStore((s) => s.gamePaused);
+  const cloudResetTrigger = useStore((s) => s.cloudResetTrigger);
+  const cloudSpeed = useStore((s) => s.cloudSpeed);
 
-  const { x, y, impact } = usePosition(
-    store.buildings,
+  const { x, y, pass } = useCloudPosition(
+    props.tick,
     props.timeDiff,
-    store.forestWidth,
-    store.forestHeight,
-    store
+    cloudSpeed,
+    forestWidth,
+    !gamePaused,
+    cloudResetTrigger,
   );
 
-  // Function to create a water drop
-  const createWaterDrop = () => {
-    // Check if drops are available
-    if (store.useDrops()) {
+  const impact = checkImpact(buildings, forestHeight, buildingWidth, x, y);
+
+  // Latest values for event handlers, which outlive a single render
+  const latest = useRef({ x, y, canDrop: false });
+  latest.current = { x, y, canDrop: !props.paused && !gamePaused && !impact };
+
+  const createWaterDrop = useCallback(() => {
+    const { x, y, canDrop } = latest.current;
+    const store = useStore.getState();
+    if (canDrop && store.useDrops()) {
       store.addWaterDrop({
         id: uuidv1(),
         type: 'water1',
-        initX: x + CLOUD_WIDTH / 2,
+        initX: x + CLOUD_WIDTH / 2 - DROP_WIDTH / 2,
         initY: y + 40,
       });
-    } else {
-      
     }
-  };
+  }, []);
 
   // Handle click/touch on the cloud
   const handleCloudClick = (e: React.MouseEvent) => {
@@ -73,91 +86,106 @@ export function Cloud(props: CloudProps) {
 
   // Handle keyboard events (space bar)
   useEffect(() => {
-    function handleKeyPress(event: any) {
-      if (event.code === 'Space') {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.code !== 'Space' || event.target instanceof HTMLButtonElement) {
+        return;
+      }
+      event.preventDefault(); // Don't scroll the page
+      if (!event.repeat) {
         createWaterDrop();
       }
     }
-    document.addEventListener('keypress', handleKeyPress);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('keypress', handleKeyPress);
+      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [store, x, y]);
+  }, [createWaterDrop]);
 
+  // Each new pass across the screen refills the drops
   useEffect(() => {
-    if (impact) {
-      store.destroyCloud();
-      store.addExplosion(newExplosion(x, y));
+    if (pass > 0) {
+      useStore.getState().resetDropsCounter();
     }
-  }, [impact, store, x, y]);
+  }, [pass]);
 
-  return <CloudStyleAttr src={cloud} x={x} y={y} onClick={handleCloudClick} />;
+  const crashed = useRef(false);
+  useEffect(() => {
+    if (impact && !crashed.current) {
+      crashed.current = true;
+      const store = useStore.getState();
+      store.destroyCloud();
+      store.addExplosion(
+        newExplosion(x + CLOUD_WIDTH / 2 - 12, y + CLOUD_HEIGHT / 2),
+      );
+    }
+  }, [impact, x, y]);
+
+  return (
+    <CloudStyleAttr
+      src={cloud}
+      x={x}
+      y={y}
+      draggable={false}
+      onClick={handleCloudClick}
+    />
+  );
 }
 
-function usePosition(
-  buildings: Array<IFloor[]>,
+/**
+ * Moves the cloud once per game tick. Renders caused by anything else
+ * (store updates, new drops, explosions) don't move it.
+ */
+function useCloudPosition(
+  tick: number,
   timeDiff: number,
+  speed: number,
   forestWidth: number,
-  forestHeight: number,
-  store: any
+  active: boolean,
+  resetTrigger: number,
 ) {
-  const cloudStartX = useRef(-CLOUD_WIDTH);
-  const maxCloudX = useRef(forestWidth);
-  const x = useRef(cloudStartX.current);
+  const x = useRef(-CLOUD_WIDTH);
   const y = useRef(0);
-  const explosion = useRef(false);
-  const completedPass = useRef(false);
-  const lastResetTrigger = useRef(store.cloudResetTrigger);
-  
+  const pass = useRef(0);
+  const lastTick = useRef(tick);
+  const lastResetTrigger = useRef(resetTrigger);
+
   // Reset cloud position when cloudResetTrigger changes (game is restarted)
-  if (store.cloudResetTrigger !== lastResetTrigger.current) {
-    x.current = cloudStartX.current;
+  if (resetTrigger !== lastResetTrigger.current) {
+    lastResetTrigger.current = resetTrigger;
+    x.current = -CLOUD_WIDTH;
     y.current = 0;
-    lastResetTrigger.current = store.cloudResetTrigger;
   }
 
-  // Don't update position if game is paused (win or lose state)
-  if (!store.gamePaused) {
-    const displacement = (timeDiff / 1000) * SPEED;
-    if (x.current > maxCloudX.current) {
-      y.current = y.current + DOWN_SPEED;
-      x.current = -CLOUD_WIDTH;
-      // Reset drops counter when cloud starts a new pass
-      if (!completedPass.current) {
-        store.resetDropsCounter();
-        completedPass.current = true;
-      }
-    } else {
-      x.current = x.current + displacement;
-      // Reset the completedPass flag when the cloud is in the middle of the screen
-      if (x.current > 0 && completedPass.current) {
-        completedPass.current = false;
+  if (tick !== lastTick.current) {
+    lastTick.current = tick;
+    // Don't update position if game is paused (win state)
+    if (active) {
+      x.current += (timeDiff / 1000) * speed;
+      if (x.current > forestWidth) {
+        x.current = -CLOUD_WIDTH;
+        y.current += DOWN_SPEED;
+        pass.current += 1;
       }
     }
   }
 
-  const impact = checkImpact(
-    buildings,
-    forestHeight,
-    forestWidth,
-    x.current,
-    y.current,
-  );
-
-  return { x: x.current, y: y.current, explosion: explosion.current, impact };
+  return { x: x.current, y: y.current, pass: pass.current };
 }
 
 function checkImpact(
   buildings: Array<IFloor[]>,
   forestHeight: number,
-  forestWidth: number,
+  buildingWidth: number,
   x: number,
   y: number,
 ): boolean {
-  const buildingWidth = 42;
+  // Hitting the ground
+  if (y + CLOUD_HEIGHT > forestHeight) {
+    return true;
+  }
+
   const xOffset = buildingWidth / 2;
   const buildingIndex = Math.floor((x + CLOUD_WIDTH - xOffset) / buildingWidth);
-
   const building = buildings[buildingIndex];
 
   if (building) {

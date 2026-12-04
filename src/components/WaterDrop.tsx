@@ -1,10 +1,9 @@
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import styled from 'styled-components';
 import uuidv1 from 'uuid/v1';
-// import { Type } from '../store/actions';
-import { GameStore, useStore } from '../store/store';
+import { useStore } from '../store/store';
 import { GameImagesContext } from '../utils/Images';
-import { getBuildingHeight } from './Bamboo';
+import { IFloor, getBuildingHeight } from './Bamboo';
 
 // Style
 
@@ -31,8 +30,12 @@ const DropStyleAttr = styled(DropStyle).attrs((props: any) => ({
 }))``;
 
 // Drop configuration
-const DROP_ACCELERATION = 10;
+export const DROP_WIDTH = 20;
+const DROP_IMPACT_OFFSET = 20; // Distance from the top of the drop to its tip
 const DROP_INITIAL_SPEED = 80;
+// The drop speeds up as dv/dt = DROP_JERK * t², the same curve the
+// previous per-frame update gave at 50 fps, but independent of frame rate.
+const DROP_JERK = 250;
 
 export type IWaterDrop = {
   id: string;
@@ -41,31 +44,40 @@ export type IWaterDrop = {
   initY: number;
 };
 
-type WaterDropProps = { buildingWidth: number } & IWaterDrop;
+type WaterDropProps = IWaterDrop & { tick: number; timeDiff: number };
 
 export default function WaterDrop(props: WaterDropProps) {
-  const store = useStore();
+  const buildings = useStore((s) => s.buildings);
+  const forestHeight = useStore((s) => s.forestHeight);
+  const buildingWidth = useStore((s) => s.buildingWidth);
 
-  const { x, y, rotation, impact, buildingIndex } = usePosition(
-    props.initX,
-    props.initY,
-    store.forestHeight,
-    store.forestWidth,
-    store,
-    props.id,
+  const x = props.initX;
+  const y = useDropPosition(props.initY, props.tick, props.timeDiff);
+
+  const hitIndex = checkTargetImpact(
+    buildings,
+    forestHeight,
+    buildingWidth,
+    x + DROP_WIDTH / 2,
+    y + DROP_IMPACT_OFFSET,
   );
+  const impact = hitIndex !== undefined;
 
+  const handled = useRef(false);
   useEffect(() => {
-    if (impact) {
-      store.removeWaterDrop(props.id);
-      addExplosion(store, x, y);
-      if (buildingIndex !== null) {
-        removeFloor(store, buildingIndex);
-        // Check win condition after potentially destroying a mosquito
-        store.checkWinCondition();
-      }
+    if (!impact || handled.current) {
+      return;
     }
-  }, [impact, buildingIndex, store, x, y, props.id]);
+    handled.current = true;
+    const store = useStore.getState();
+    store.removeWaterDrop(props.id);
+    addExplosion(x, y);
+    if (hitIndex !== null) {
+      store.removeFloor(hitIndex);
+      // Check win condition after potentially destroying a mosquito
+      store.checkWinCondition();
+    }
+  }, [impact, hitIndex, x, y, props.id]);
 
   const images = useContext(GameImagesContext);
   const waterDropImage = useMemo(() => {
@@ -77,104 +89,58 @@ export default function WaterDrop(props: WaterDropProps) {
       src={waterDropImage.src}
       x={x}
       y={y}
-      width={20}
-      rotation={rotation}
+      width={DROP_WIDTH}
+      rotation={0}
+      draggable={false}
     />
   );
 }
 
-function usePosition(
-  initX: number,
-  initY: number,
-  forestHeight: number,
-  forestWidth: number,
-  store: GameStore,
-  id: string,
-) {
-  const timeRef = useRef<number>(+new Date());
-  const x = useRef(initX);
-  const y = useRef(initY);
-  const speed = useRef(DROP_INITIAL_SPEED);
-  const dropTime = useRef(0);
-  const rotation = useRef(0);
+/** Advances the drop once per game tick. */
+function useDropPosition(initY: number, tick: number, timeDiff: number) {
+  const state = useRef({ y: initY, speed: DROP_INITIAL_SPEED, time: 0, tick });
 
-  const currentTime = +new Date();
-  const frameDiff = (currentTime - timeRef.current) / 1000;
+  if (tick !== state.current.tick) {
+    const s = state.current;
+    const dt = timeDiff / 1000;
+    s.tick = tick;
+    s.time += dt;
+    s.speed += DROP_JERK * s.time ** 2 * dt;
+    s.y += s.speed * dt;
+  }
 
-  timeRef.current = currentTime;
-  dropTime.current += frameDiff;
-  speed.current += (DROP_ACCELERATION * dropTime.current ** 2) / 2;
-  y.current += speed.current * frameDiff;
-
-  const targetImpact = checkTargetImpact(
-    forestHeight,
-    forestWidth,
-    id,
-    x.current,
-    y.current + 20,
-    store,
-  );
-
-  return {
-    x: x.current,
-    y: y.current,
-    rotation: rotation.current,
-    impact: targetImpact.impact,
-    buildingIndex: targetImpact.impact ? targetImpact.buildingIndex : null,
-  };
+  return state.current.y;
 }
 
-type TargetImpact =
-  | {
-      impact: true;
-      buildingIndex: number | null;
-    }
-  | {
-      impact: false;
-    };
-
+/**
+ * Returns the index of the building hit, null for the ground,
+ * or undefined if the drop hasn't hit anything yet.
+ */
 function checkTargetImpact(
+  buildings: Array<IFloor[]>,
   forestHeight: number,
-  forestWidth: number,
-  id: string,
+  buildingWidth: number,
   x: number,
   y: number,
-  store: GameStore,
-): TargetImpact {
-  // const cityStartX = window.innerWidth / 2 - forestWidth / 2;
-  const cityStartX = 0;
-  const buildingWidth = 42;
-  const buildingIndex = Math.floor((x + 10 - cityStartX) / buildingWidth);
-
+): number | null | undefined {
   if (y > forestHeight) {
-    return { impact: true, buildingIndex: null };
+    return null;
   }
 
-  const building = store.buildings[buildingIndex];
+  const buildingIndex = Math.floor(x / buildingWidth);
+  const building = buildings[buildingIndex];
 
-  if (building) {
-    const buildingHeight = getBuildingHeight(building);
-
-    if (y > forestHeight - buildingHeight) {
-      return { impact: true, buildingIndex };
-    }
+  if (building && y > forestHeight - getBuildingHeight(building)) {
+    return buildingIndex;
   }
-  return { impact: false };
+  return undefined;
 }
 
-function removeBoomb(store: GameStore, id: string) {
-  store.removeWaterDrop(id);
-}
-
-function addExplosion(store: GameStore, initX: number, initY: number) {
-  store.addExplosion({
+function addExplosion(initX: number, initY: number) {
+  useStore.getState().addExplosion({
     id: uuidv1(),
     type: 'explosion1',
     initX,
     initY,
   });
-}
-
-function removeFloor(store: GameStore, index: number) {
-  store.removeFloor(index);
 }

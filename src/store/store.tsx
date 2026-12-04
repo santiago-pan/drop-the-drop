@@ -4,12 +4,33 @@ import { IWaterDrop } from '../components/WaterDrop';
 import { IExplosion } from '../components/Explosion';
 import { GameImages } from '../utils/Images';
 
+export type LevelSettings = {
+  difficulty: number; // Max number of middle floors per building
+  mosquitoChance: number; // Chance that a building has a mosquito on top
+  maxDropsPerPass: number;
+  cloudSpeed: number; // Pixels per second
+};
+
+/** How hard each level is. Every setting levels off at a cap. */
+export function levelSettings(level: number): LevelSettings {
+  const step = level - 1;
+  return {
+    difficulty: Math.min(3 + Math.floor(step / 2), 5),
+    mosquitoChance: Math.min(0.3 + 0.05 * step, 0.6),
+    maxDropsPerPass: Math.max(5 - Math.floor(step / 3), 3),
+    cloudSpeed: Math.min(100 + 10 * step, 160),
+  };
+}
+
 export type GameStore = {
   frameRate: number;
   forestWidth: number;
   forestHeight: number;
   buildingWidth: number;
+  level: number;
   difficulty: number;
+  mosquitoChance: number;
+  cloudSpeed: number;
   buildings: Array<IFloor[]>;
   waterDrops: Map<string, IWaterDrop>;
   explosions: Map<string, IExplosion>;
@@ -31,14 +52,18 @@ export type GameStore = {
   useDrops: () => boolean;
   buildScene: (images: GameImages) => void;
   checkWinCondition: () => void;
-  resetGame: () => void;
+  /** Restarts the game at the given level (the current one by default). */
+  resetGame: (level?: number) => void;
 };
+
+const firstLevel = levelSettings(1);
 
 export const useStore = create<GameStore>((set, get) => ({
   frameRate: 25,
   forestWidth: 768,
   forestHeight: 431,
-  difficulty: 3,
+  level: 1,
+  ...firstLevel,
   buildingWidth: 42,
   buildings: new Array<[]>(),
   waterDrops: new Map<string, IWaterDrop>(),
@@ -46,18 +71,27 @@ export const useStore = create<GameStore>((set, get) => ({
   cloud: true,
   hasWon: false,
   gamePaused: false,
-  dropsLeft: 5,
-  maxDropsPerPass: 5,
+  dropsLeft: firstLevel.maxDropsPerPass,
   cloudResetTrigger: 0,
   buildScene: (images: GameImages) => {
-    const { forestWidth, buildingWidth, difficulty } = get();
+    const { forestWidth, buildingWidth, difficulty, mosquitoChance } = get();
 
     const numBuildings = Math.floor(forestWidth / buildingWidth);
     const factor = buildingWidth / DEFAULT_BUILDING_WIDTH;
     const buildings: IFloor[][] = [];
     for (let index = 0; index < numBuildings; index++) {
-      const building = getRandomBuilding(difficulty, factor, images);
+      const building = getRandomBuilding(
+        difficulty,
+        mosquitoChance,
+        factor,
+        images,
+      );
       buildings.push(building);
+    }
+    // Make sure there is at least one mosquito, otherwise the level can't be won
+    if (numBuildings > 0 && !buildings.some(hasMosquito)) {
+      const index = randomFloorIndex(numBuildings);
+      buildings[index] = getRandomBuilding(difficulty, 1, factor, images);
     }
     set(() => ({ buildings }));
   },
@@ -71,7 +105,9 @@ export const useStore = create<GameStore>((set, get) => ({
     }));
   },
   addWaterDrop: (waterDrop: IWaterDrop) => {
-    set((state) => ({ waterDrops: new Map(state.waterDrops).set(waterDrop.id, waterDrop) }));
+    set((state) => ({
+      waterDrops: new Map(state.waterDrops).set(waterDrop.id, waterDrop),
+    }));
   },
   removeWaterDrop: (id: string) => {
     set((state) => {
@@ -116,51 +152,58 @@ export const useStore = create<GameStore>((set, get) => ({
     set((state) => ({ dropsLeft: state.dropsLeft - 1 }));
     return true; // Successfully used a drop
   },
-  checkWinCondition: () => {    
-    const { buildings } = get();
-    
+  checkWinCondition: () => {
+    const { buildings, cloud, hasWon } = get();
+
+    // A drop still falling after the cloud crashed must not turn a loss into a win
+    if (!cloud || hasWon) {
+      return;
+    }
+
     // Check if all mosquitoes have been destroyed - this is the only win condition
-    const allMosquitoesDestroyed = !buildings.some(building => 
-      building.some(floor => floor.type.startsWith('MOSQUITO'))
-    );
-        
-    // Count mosquitoes for debugging
-    let mosquitoCount = 0;
-    buildings.forEach(building => {
-      building.forEach(floor => {
-        if (floor.type.startsWith('MOSQUITO')) {
-          mosquitoCount++;
-        }
-      });
-    });
-    
+    const allMosquitoesDestroyed = !buildings.some(hasMosquito);
+
     if (allMosquitoesDestroyed) {
       // If player won, set hasWon and pause the game
       set(() => ({ hasWon: true, gamePaused: true }));
     }
   },
-  resetGame: () => {
-    set((state) => ({
-      buildings: [],
-      waterDrops: new Map<string, IWaterDrop>(),
-      explosions: new Map<string, IExplosion>(),
-      cloud: true,
-      hasWon: false,
-      gamePaused: false,
-      dropsLeft: state.maxDropsPerPass,
-      cloudResetTrigger: state.cloudResetTrigger + 1 // Increment to trigger cloud position reset
-    }));
-  }
+  resetGame: (level?: number) => {
+    set((state) => {
+      const nextLevel = level ?? state.level;
+      const settings = levelSettings(nextLevel);
+      return {
+        level: nextLevel,
+        ...settings,
+        buildings: [],
+        waterDrops: new Map<string, IWaterDrop>(),
+        explosions: new Map<string, IExplosion>(),
+        cloud: true,
+        hasWon: false,
+        gamePaused: false,
+        dropsLeft: settings.maxDropsPerPass,
+        cloudResetTrigger: state.cloudResetTrigger + 1, // Increment to trigger cloud position reset
+      };
+    });
+  },
 }));
+
+function hasMosquito(building: IFloor[]) {
+  return building.some((floor) => floor.type.startsWith('MOSQUITO'));
+}
 
 function getRandomBuilding(
   difficulty: number,
+  mosquitoChance: number,
   factor: number,
   images: GameImages,
 ): IFloor[] {
   // Randomly decide if this building should have a mosquito
-  const hasMosquito = Math.random() < 0.3; // 30% chance for mosquito
-  const roof = getRandomFloor(hasMosquito ? images.mosquitoes : images.roofs, factor);
+  const withMosquito = Math.random() < mosquitoChance;
+  const roof = getRandomFloor(
+    withMosquito ? images.mosquitoes : images.roofs,
+    factor,
+  );
   const basement = getRandomFloor(images.basements, factor);
   const floor = getRandomFloor(images.floors, factor);
   const numFloors = randomFloorIndex(difficulty) + 1;

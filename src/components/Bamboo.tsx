@@ -40,7 +40,7 @@ export type IFloor = {
 };
 
 export function Bamboo(props: BuildingProps) {
-  const store = useStore();
+  const buildingWidth = useStore((s) => s.buildingWidth);
   return (
     <div>
       {props.building.map((floor, index) => {
@@ -49,9 +49,10 @@ export function Bamboo(props: BuildingProps) {
           <FloorStyle
             key={index}
             src={floor.img.src}
-            x={props.x + store.buildingWidth * props.buildingIndex}
+            x={props.x + buildingWidth * props.buildingIndex}
             y={props.y + floorHeight}
-            width={store.buildingWidth}
+            width={buildingWidth}
+            draggable={false}
           />
         );
       })}

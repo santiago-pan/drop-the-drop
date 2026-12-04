@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef } from 'react';
 import styled from 'styled-components';
-// import { Type } from '../store/actions';
 import { useStore } from '../store/store';
 import { GameImages, GameImagesContext } from '../utils/Images';
 
@@ -51,12 +50,9 @@ export type IExplosion = {
   initY: number;
 };
 
-type ExplosionProps = IExplosion;
+type ExplosionProps = IExplosion & { tick: number };
 
 export function Explosion(props: ExplosionProps) {
-  const store = useStore();
-  const { x, y } = usePosition(props.initX, props.initY);
-  const frame = useRef(0);
   const images = useContext<GameImages>(GameImagesContext);
 
   let explosion = null;
@@ -72,36 +68,46 @@ export function Explosion(props: ExplosionProps) {
     explosion = images.explosions.EXPLOSION_1;
   }
 
-  const totalWidth = explosion.width;
-
-  const width = totalWidth / frames;
-
-  frame.current += 1;
+  const frame = useFrame(props.tick);
+  const done = frame >= frames;
 
   useEffect(() => {
-    if (frame.current > frames) {
-      store.removeExplosion(props.id);
+    if (done) {
+      useStore.getState().removeExplosion(props.id);
     }
-  }, [frames, store, props.id]);
+  }, [done, props.id]);
+
+  if (done) {
+    return null;
+  }
+
+  const totalWidth = explosion.width;
+  const width = totalWidth / frames;
 
   return (
     <ExplosionImageStyleAttr
-      x={x.current - width / 2 + 12}
-      y={y.current - width / 2}
+      x={props.initX - width / 2 + 12}
+      y={props.initY - width / 2}
       width={width}
     >
       <ExplosionFrameStyleAttr
         src={explosion.src}
-        frame={frame.current}
+        frame={frame}
         totalWidth={totalWidth}
         width={width}
+        draggable={false}
       />
     </ExplosionImageStyleAttr>
   );
 }
 
-function usePosition(initX: number, initY: number) {
-  const x = useRef(initX);
-  const y = useRef(initY);
-  return { x, y };
+/** Advances the animation one frame per game tick. */
+function useFrame(tick: number) {
+  const frame = useRef(0);
+  const lastTick = useRef(tick);
+  if (tick !== lastTick.current) {
+    lastTick.current = tick;
+    frame.current += 1;
+  }
+  return frame.current;
 }
