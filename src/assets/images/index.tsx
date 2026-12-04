@@ -19,6 +19,8 @@ import ic_floor_basement_type_b from './ic_floor_basement_type_b.png';
 import ic_floor_basement_type_c from './ic_floor_basement_type_c.png';
 import ic_floor_basement_type_d from './ic_floor_basement_type_d.png';
 import ic_floor_basement_type_e from './ic_floor_basement_type_e.png';
+// Cloud
+import ic_cloud_1 from './ic_cloud_1.png';
 // Plane
 // import ic_plane_type_a from './ic_plane_type_a.png';
 import ic_plane_type_b from './ic_plane_type_b.png';
@@ -58,6 +60,8 @@ const images = {
   ic_floor_basement_type_c,
   ic_floor_basement_type_d,
   ic_floor_basement_type_e,
+  // Cloud
+  ic_cloud_1,
   // Plane
   // ic_plane_type_a,
   ic_plane_type_b,

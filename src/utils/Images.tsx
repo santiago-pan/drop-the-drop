@@ -85,6 +85,7 @@ async function Images(): Promise<GameImages> {
 
   async function loadClouds() {
     return {
+      CLOUD_1: await loadImage(images.ic_cloud_1),
       CLOUD_B: await loadImage(images.ic_plane_type_b),
     };
   }
