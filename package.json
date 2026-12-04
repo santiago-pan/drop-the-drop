@@ -4,47 +4,30 @@
   "private": true,
   "dependencies": {
     "@fontsource/fredoka": "^5.3.0",
-    "@types/jest": "^24.0.14",
-    "@types/node": "^12.0.8",
-    "@types/react-dom": "^18.0.6",
-    "@types/styled-components": "^5.1.26",
     "react": "^18.2.0",
     "react-dom": "^18.0.0",
-    "react-scripts": "5.0.1",
-    "styled-components": "^4.3.2",
-    "typescript": "^4.6.3"
+    "styled-components": "^4.3.2"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject",
+    "start": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest",
     "invalidate": "aws cloudfront create-invalidation --distribution-id E1O8M18M5AKL89 --paths '/*' --profile santiago",
     "deploy": "npm run build && aws s3 sync --acl public-read build/. s3://dropthedrop.pancarneiro.com/ --profile santiago && npm run invalidate",
     "deploy-games": "aws s3 cp games.html s3://games.pancarneiro.com/ --profile santiago --acl public-read"
   },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
-  },
-  "browserslist": [
-    ">0.2%",
-    "not dead",
-    "not ie <= 11",
-    "not op_mini all"
-  ],
   "devDependencies": {
     "@testing-library/react": "^13.3.0",
-    "@types/autosuggest-highlight": "^3.2.0",
-    "@types/react": "^18.0.17"
+    "@types/node": "^22",
+    "@types/react": "^18.0.17",
+    "@types/react-dom": "^18.0.6",
+    "@types/styled-components": "^5.1.26",
+    "@vitejs/plugin-react": "^6",
+    "jsdom": "^26",
+    "typescript": "^5",
+    "vite": "^8",
+    "vitest": "^5"
   },
-  "resolutions": {
-    "websocket-driver": "^0.8.3",
-    "serialize-javascript": "^7.1.5",
-    "@tootallnate/once": "^2.0.1",
-    "uuid": "^11.1.1",
-    "underscore": "^1.13.8"
-  }
+  "type": "module"
 }

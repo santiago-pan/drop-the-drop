@@ -4,8 +4,7 @@
     {
       "name": "drop-the-drop",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["react-scripts", "start"],
-      "env": { "BROWSER": "none", "PORT": "3000" },
+      "runtimeArgs": ["vite"],
       "port": 3000
     }
   ]
