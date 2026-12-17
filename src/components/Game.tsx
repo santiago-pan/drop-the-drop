@@ -237,6 +237,8 @@ export function Game() {
           Press <kbd>Space</kbd> or click the cloud to drop water · <kbd>P</kbd> to pause
         </span>
         <span className="touch">Tap the cloud to drop water</span>
+        {' · '}
+        <a href="https://games.onepanfamily.com/">More games</a>
       </Hint>
     </Area>
   );

@@ -181,6 +181,11 @@ export const Hint = styled.p`
   color: ${colors.inkSoft};
   text-align: center;
 
+  a {
+    color: inherit;
+    font-weight: 600;
+  }
+
   .touch {
     display: none;
   }
